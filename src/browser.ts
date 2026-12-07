@@ -125,6 +125,25 @@ function eventMessage(raw: string): string {
     .replace(/\s+/gu, " ").trim().slice(0, 300);
 }
 
+async function launchBrowser() {
+  try {
+    return await chromium.launch({ headless: true });
+  } catch (primaryError) {
+    const msg = primaryError instanceof Error ? primaryError.message : String(primaryError);
+    if (!/executable doesn't exist|please run the following command/i.test(msg)) {
+      throw primaryError;
+    }
+    for (const channel of ["chrome", "msedge"] as const) {
+      try {
+        return await chromium.launch({ headless: true, channel });
+      } catch {
+        // Try next available system browser channel.
+      }
+    }
+    throw primaryError;
+  }
+}
+
 export async function runGate(partialOptions: Partial<GateOptions> & { url: string }): Promise<GateReport> {
   let target: URL;
   try {
@@ -154,7 +173,7 @@ export async function runGate(partialOptions: Partial<GateOptions> & { url: stri
 
   const began = Date.now();
   const views: ViewResult[] = [];
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchBrowser();
   try {
     for (const viewport of options.viewports) {
       for (const theme of options.themes) {

@@ -132,7 +132,7 @@ test("HTML shows the offline viewer, four captures and a passing verdict", () =>
     assert.ok(html.includes(`>${view}</button>`), view);
   }
   assert.equal(html.match(/<img src="(?:desktop|mobile)-(?:light|dark)\.png"/g)?.length, 4);
-  assert.doesNotMatch(html, /<(?:link|style|script)\b[^>]*\b(?:href|src)\s*=/i);
+  assert.doesNotMatch(html, /<(?:link|style|script)\b[^>]*\b(?:href|src)\s*=\s*["']?(?!data:)/i);
   assert.doesNotMatch(html, /@import|url\(\s*["']?https?:/i);
 });
 

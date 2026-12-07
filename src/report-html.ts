@@ -102,6 +102,7 @@ export function formatHtmlReport(report: GateReport, options?: HtmlReportOptions
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="dark light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23111215'/%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='%238aebbe' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <title>ui-gate — ${escapeHtml(summary.status)}</title>
 <style>
 :root {
@@ -124,8 +125,8 @@ body { margin: 0; background: var(--canvas); color: var(--text); font: 15px/1.5 
 button, select { font: inherit; color: var(--text); }
 button { cursor: pointer; }
 button, select {
-  min-height: 36px; border: 1px solid var(--line); border-radius: 7px;
-  padding: 5px 10px; background: var(--surface);
+  min-height: 40px; min-width: 40px; border: 1px solid var(--line); border-radius: 7px;
+  padding: 6px 12px; background: var(--surface);
 }
 button:hover, select:hover { background: var(--hover); }
 button[aria-pressed="true"] { background: var(--selected); border-color: var(--muted); }

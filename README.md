@@ -6,13 +6,20 @@
 
 AI coding agents can ship white inputs in dark mode, unreadable text, and layouts that scroll sideways on phones when they only check one browser view. Run `npx ui-gate http://localhost:3000` to audit desktop and mobile in light and dark mode. Each finding identifies the affected view and includes a fix hint when available.
 
+![ui-gate interactive HTML report](./assets/report-dark.png)
+
 ## Quickstart
 
-Requires Node.js 22+ and Playwright Chromium.
+Requires Node.js 22+. Uses Playwright Chromium when installed, or automatically falls back to system Chrome or Edge locally.
+
+```sh
+npx ui-gate http://localhost:3000
+```
+
+To install Playwright's bundled Chromium explicitly (recommended in Linux CI):
 
 ```sh
 npx playwright install chromium
-npx ui-gate http://localhost:3000
 ```
 
 To audit a static build, let ui-gate start a temporary server.
@@ -59,14 +66,14 @@ const report = await runGate({
   waitMs: 0,
   failOnWarn: false,
   darkClass: "dark",
-  darkAttr: "data-theme=dark",
+  darkAttr: "data-theme",
   minTapTargetPx: 44,
   maxFindingsPerRule: 20,
-  fullPage: true,
+  fullPage: false,
 });
 
-await writeFile(`${outDir}/report.md`, formatMarkdownReport(report));
-await writeFile(`${outDir}/report.html`, formatHtmlReport(report, { embedImages: true }));
+// runGate() automatically writes report.json, report.md, report.html, and PNGs to outDir.
+console.log(formatMarkdownReport(report));
 process.exitCode = report.summary.status === "PASS" ? 0 : 1;
 ```
 
@@ -88,7 +95,7 @@ process.exitCode = report.summary.status === "PASS" ? 0 : 1;
 - `--json` emits the report as JSON on stdout.
 - `--fail-on-warn` makes warnings fail the gate.
 - `--dark-class <class>` applies a class in dark views, for example `--dark-class dark`.
-- `--dark-attr <name=value>` applies an attribute in dark views, for example `--dark-attr data-theme=dark`.
+- `--dark-attr <name>` sets an attribute on `<html>` to `"light"` or `"dark"`, for example `--dark-attr data-theme`.
 - `--wait-ms <ms>` gives the page time to settle before auditing.
 
 ## Outputs

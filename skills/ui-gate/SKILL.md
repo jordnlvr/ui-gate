@@ -14,7 +14,7 @@ npx ui-gate http://localhost:3000 --out ./ui-gate-report
 npx ui-gate --serve ./dist --out ./ui-gate-report
 ```
 
-By default, the gate checks desktop and mobile in light and dark mode. If dark mode needs a class or attribute, pass the app's actual hook with `--dark-class dark` or `--dark-attr data-theme=dark`. Use `--wait-ms` if the page needs time to settle.
+By default, the gate checks desktop and mobile in light and dark mode. If dark mode needs a class or attribute, pass the app's actual hook with `--dark-class dark` or `--dark-attr data-theme`. Use `--wait-ms` if the page needs time to settle.
 
 1. Read `ui-gate-report/report.md` first. Use the rule, view, selector, and metrics to locate each issue. Open the screenshot for that view to see it in context. Use `report.html` to browse the captures and findings together.
 2. Fix errors first, then address warnings. Change the source behind the finding and keep the affected view in the final audit. If every warning must be resolved, use `--fail-on-warn`.
