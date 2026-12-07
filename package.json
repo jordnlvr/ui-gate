@@ -1,0 +1,58 @@
+{
+  "name": "ui-gate",
+  "version": "0.1.0",
+  "description": "Zero-config visual & dark-mode QA gate CLI for AI coding agents — audits Desktop + Mobile across Light & Dark themes for dark-mode leaks, WCAG contrast, overflow, tap targets, and runtime errors.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Kelly Seale <kelly@kellyseale.com>",
+  "homepage": "https://github.com/jordnlvr/ui-gate#readme",
+  "bugs": {
+    "url": "https://github.com/jordnlvr/ui-gate/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jordnlvr/ui-gate.git"
+  },
+  "keywords": [
+    "playwright",
+    "visual-testing",
+    "dark-mode",
+    "wcag",
+    "accessibility",
+    "ai-agents",
+    "qa",
+    "cli",
+    "developer-tools"
+  ],
+  "bin": {
+    "ui-gate": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "skills",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "test:unit": "node --experimental-strip-types --test test/color.test.ts test/report.test.ts"
+  },
+  "dependencies": {
+    "playwright": "^1.52.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}
