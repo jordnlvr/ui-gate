@@ -1,110 +1,93 @@
 # ui-gate
 
-[![CI](https://github.com/jordnlvr/ui-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/jordnlvr/ui-gate/actions/workflows/ci.yml)
-[![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933.svg)](https://nodejs.org/)
+> Your app looks great in your browser. Then someone switches to dark mode on a phone and every `<input>` is glowing white, secondary text disappears, and the page scrolls sideways.
 
-AI coding agents can ship white inputs in dark mode, unreadable text, and layouts that scroll sideways on phones when they only check one browser view. Run `npx ui-gate http://localhost:3000` to audit desktop and mobile in light and dark mode. Each finding identifies the affected view and includes a fix hint when available.
-
-![ui-gate interactive HTML report](./assets/report-dark.png)
-
-## Quickstart
-
-Requires Node.js 22+. Uses Playwright Chromium when installed, or automatically falls back to system Chrome or Edge locally.
+`ui-gate` runs headless Chromium across **Desktop + Mobile × Light + Dark** in one command and fails the build if any view leaks bright surfaces in dark mode, breaks WCAG contrast, overflows the viewport, drops an image, shrinks mobile tap targets, or throws console/network errors.
 
 ```sh
 npx ui-gate http://localhost:3000
 ```
 
-To install Playwright's bundled Chromium explicitly (recommended in Linux CI):
+### What a real failure looks like
 
-```sh
-npx playwright install chromium
+Run it against a broken page and you get a compact Markdown verdict (built so coding agents can read it in one turn without blowing context) plus an offline interactive HTML viewer:
+
+```text
+# ui-gate — FAIL
+Target: http://127.0.0.1:52808/ · 0/4 views passed · 36 errors · 0 warnings · 3.8s
+
+Errors:
+- [dark-mode-leak] (desktop-dark) input#filter — Light surface on a dark page (#ffffff on #101820)
+  Fix: Set a dark-theme background on this control or overlay.
+- [contrast-wcag] (desktop-dark) p.muted — Text contrast is 1.94:1. Minimum is 4.5:1 (#7a7f88 on #5c6066)
+- [horizontal-overflow] (mobile-dark) div.wide-table — Element extends 210px beyond the viewport.
+- [tap-target-size] (mobile-dark) button.close-x — Tap target is smaller than 24px (18x18).
 ```
 
-To audit a static build, let ui-gate start a temporary server.
+![ui-gate offline HTML report in dark mode](./assets/report-dark.png)
+
+*The generated `report.html` works completely offline (zero CDN requests, strict CSP, embedded screenshots, and its own Light/Dark toggle — and passes `ui-gate --fail-on-warn` with 0 errors and 0 warnings).*
+
+<details>
+<summary>See the same report in Light mode</summary>
+
+![ui-gate offline HTML report in light mode](./assets/report-light.png)
+
+</details>
+
+---
+
+### Why I built this
+
+Most browser test tools expect you to hand-write selectors and assertions for every screen. Static accessibility linters catch missing `alt` attributes, not an unstyled `<select>` glowing `#ffffff` on a `#101820` dark canvas or a Tailwind `oklch()` color blending into a translucent card.
+
+`ui-gate` computes real rendered pixels and composited backgrounds across the DOM:
+- Resolves `oklch()`, `lab()`, `color-mix()`, and nested alpha transparency down to the actual page canvas before checking WCAG 2.1 contrast (`4.5:1` body text, `3.0:1` large text).
+- Checks visible form controls, comboboxes, popovers, and dialogs for dark-mode white leaks (`luminance > 0.72` on dark pages `< 0.22`).
+- Checks horizontal overflow, broken images (`naturalWidth === 0`), mobile touch targets (`< 24px` error, `< 40px` warn, skipping inline prose links), and console/page/4xx–5xx errors.
+- Automatically falls back to your installed Chrome or Edge locally if Playwright's bundled Chromium isn't downloaded yet.
+
+---
+
+### Usage
+
+Audit a live dev server or let `ui-gate` spin up a temporary loopback server for a static build:
 
 ```sh
-npx ui-gate --serve ./dist
+npx ui-gate http://localhost:3000
+npx ui-gate --serve ./dist --out ./ui-gate-report
+npx ui-gate --serve ./dist --fail-on-warn --json
 ```
 
-### CI
+Exit codes: `0` pass, `1` audit failed, `2` bad arguments or unreachable target.
 
-Install Chromium and its Linux dependencies, then run the gate against your build. Publish `./ui-gate-report` as a CI artifact even if the gate fails, so the findings and screenshots are available for diagnosis.
+#### Flags
 
-```sh
-npm ci
-npm run build
-npx playwright install chromium --with-deps
-npx ui-gate --serve ./dist --out ./ui-gate-report --fail-on-warn
-```
+- `--serve <dir>` — serve a static folder on `127.0.0.1` for the audit
+- `--out <dir>` — output directory for `report.md`, `report.json`, `report.html`, and PNGs (default `./ui-gate-out`)
+- `--themes light,dark` / `--viewports desktop,mobile` — subset the 4-view matrix
+- `--dark-class <name>` / `--dark-attr <name>` — root class/attribute hooks (defaults `dark` and `data-theme`)
+- `--wait-ms <n>` / `--timeout-ms <n>` — settle & navigation timeouts
+- `--min-tap-px <n>` — mobile tap-target warning threshold (default `40`)
+- `--full-page` — capture full scrollable height instead of viewport fold
+- `--fail-on-warn` / `--json` — strict CI mode or machine-readable stdout
 
-Exit codes are `0` for PASS, `1` for FAIL, and `2` for a usage or target error.
-
-### TypeScript API
-
-```sh
-npm install ui-gate
-```
+#### Programmatic API
 
 ```ts
-import { writeFile } from "node:fs/promises";
-import {
-  DEFAULT_VIEWPORTS,
-  formatHtmlReport,
-  formatMarkdownReport,
-  runGate,
-} from "ui-gate";
+import { runGate } from "ui-gate";
 
-const outDir = "./ui-gate-report";
 const report = await runGate({
   url: "http://localhost:3000",
-  outDir,
-  themes: ["light", "dark"],
-  viewports: [DEFAULT_VIEWPORTS.desktop, DEFAULT_VIEWPORTS.mobile],
-  timeoutMs: 30_000,
-  waitMs: 0,
-  failOnWarn: false,
-  darkClass: "dark",
-  darkAttr: "data-theme",
-  minTapTargetPx: 44,
-  maxFindingsPerRule: 20,
-  fullPage: false,
+  outDir: "./ui-gate-report",
+  failOnWarn: true,
 });
 
-// runGate() automatically writes report.json, report.md, report.html, and PNGs to outDir.
-console.log(formatMarkdownReport(report));
-process.exitCode = report.summary.status === "PASS" ? 0 : 1;
+if (report.summary.status !== "PASS") process.exit(1);
 ```
 
-## Checks
+Using it with Claude Code, Codex, Gemini, or Cloudroom? Drop [`skills/ui-gate/SKILL.md`](./skills/ui-gate/SKILL.md) into your skills folder so agents verify their own UI changes before reporting done.
 
-1. **`dark-mode-leak`** flags unexpectedly light surfaces in dark mode.
-2. **`contrast-wcag`** checks text contrast against its effective background.
-3. **`horizontal-overflow`** catches page content wider than the viewport.
-4. **`broken-image`** reports images that failed to load.
-5. **`tap-target-size`** flags undersized touch targets on mobile.
-6. **Console, page, and network errors** surface browser failures as `console-error`, `page-error`, and `network-error`.
+---
 
-## CLI flags
-
-- `--serve <dir>` serves and audits a static build directory in place of a URL.
-- `--themes <list>` selects themes, for example `--themes light,dark`.
-- `--viewports <list>` selects viewport presets, for example `--viewports desktop,mobile`.
-- `--out <dir>` chooses the report and screenshot directory.
-- `--json` emits the report as JSON on stdout.
-- `--fail-on-warn` makes warnings fail the gate.
-- `--dark-class <class>` applies a class in dark views, for example `--dark-class dark`.
-- `--dark-attr <name>` sets an attribute on `<html>` to `"light"` or `"dark"`, for example `--dark-attr data-theme`.
-- `--wait-ms <ms>` gives the page time to settle before auditing.
-
-## Outputs
-
-- `report.md` gives agents and terminal readers the verdict, selectors, metrics, and fixes.
-- `report.json` contains the structured results for automation.
-- `report.html` opens in a browser with screenshot, view, and severity filters and a light/dark viewer toggle.
-- The default matrix produces four PNG screenshots, one for each desktop/mobile and light/dark combination. Keep the report and images together when sharing relative screenshots, or use `embedImages: true` through the TypeScript API to make a single offline file.
-
-## Agent Skill
-
-Copy the [`skills/ui-gate` skill](skills/ui-gate/SKILL.md) into the skill directory used by Claude Code, Codex, Gemini, or Cloudroom. It tells the agent when to run the gate, how to use the Markdown report and screenshots, and when to re-run it.
+[![CI](https://github.com/jordnlvr/ui-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/jordnlvr/ui-gate/actions/workflows/ci.yml) · MIT License · Node 22+
