@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fieldwork workspace</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #edf2f6;
+      --surface: #fff;
+      --ink: #17283a;
+      --muted: #435b72;
+      --edge: #70849a;
+      --action: #174e42;
+      --action-ink: #fff;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --canvas: #101923;
+        --surface: #182534;
+        --ink: #eff5fa;
+        --muted: #c3d1df;
+        --edge: #778da3;
+        --action: #9de8d0;
+        --action-ink: #0e3128;
+      }
+    }
+    html.dark {
+      color-scheme: dark;
+      --canvas: #101923;
+      --surface: #182534;
+      --ink: #eff5fa;
+      --muted: #c3d1df;
+      --edge: #778da3;
+      --action: #9de8d0;
+      --action-ink: #0e3128;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 860px; padding: 32px 20px; margin: auto; }
+    header { display: flex; align-items: center; gap: 12px; }
+    h1 { margin: 24px 0 0; }
+    p { margin: 8px 0 20px; color: var(--muted); }
+    .card { background: var(--surface); padding: 24px; border: 1px solid var(--edge); border-radius: 12px; }
+    h2 { margin: 0; }
+    form { display: grid; grid-template-columns: 2fr 1fr auto; gap: 16px; align-items: end; }
+    label { display: grid; gap: 4px; min-width: 0; }
+    input, select, button { min-height: 44px; min-width: 44px; font: inherit; border-radius: 6px; padding: 8px 12px; }
+    input, select { width: 100%; color: var(--ink); background: var(--surface); border: 1px solid var(--edge); }
+    button { color: var(--action-ink); background: var(--action); border: 1px solid transparent; }
+    a { color: var(--ink); }
+    @media (max-width: 600px) {
+      form { grid-template-columns: 1fr; }
+      main { padding-top: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img width="40" height="40" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='8' fill='%23174e42'/%3E%3Cpath d='M9 29l8-14 5 7 4-10 5 17z' fill='%239de8d0'/%3E%3C/svg%3E">
+      <strong>Fieldwork</strong>
+    </header>
+    <h1>Workspace settings</h1>
+    <p>Manage how teammates find and join your workspace.</p>
+    <section class="card" aria-labelledby="team-details">
+      <h2 id="team-details">Team details</h2>
+      <p>These details appear on invitations to your workspace.</p>
+      <form>
+        <label>Workspace name <input name="name" value="Research Operations"></label>
+        <label>Time zone <select name="timezone"><option>UTC</option><option>Pacific</option></select></label>
+        <button type="button">Save settings</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
