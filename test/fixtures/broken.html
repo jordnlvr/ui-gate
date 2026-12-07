@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fieldwork activity</title>
+  <link rel="icon" href="data:,">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #e8ebee; color: #172432; font: 16px/1.5 system-ui, sans-serif; }
+    html.dark body { background: #101820; color: #eef4fa; }
+    main { max-width: 860px; padding: 24px 18px; margin: auto; }
+    header { display: flex; align-items: center; gap: 12px; }
+    .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin-bottom: 16px; }
+    label { display: grid; gap: 4px; }
+    input, select { font: inherit; color: #222; background: #fff; padding: 8px; min-height: 44px; }
+    .activity { width: 600px; padding: 20px; background: #666; color: #fff; border-radius: 8px; }
+    #empty-state { color: #777; }
+    button { color: #172432; background: #e8ebee; }
+    #dismiss { width: 18px; height: 18px; padding: 0; border: 0; line-height: 18px; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img id="logo" src="/missing-logo.png?cache=temporary" width="40" height="40" alt="Fieldwork">
+      <h1>Project activity</h1>
+    </header>
+    <section class="filters" aria-label="Activity filters">
+      <label>Filter by name <input id="query" value="Research"></label>
+      <label>Status <select id="status"><option>All activity</option><option>Open</option></select></label>
+    </section>
+    <section id="activity" class="activity" aria-labelledby="recent-activity">
+      <h2 id="recent-activity">Recent activity</h2>
+      <p id="empty-state">No events match these filters.</p>
+      <button id="dismiss" type="button" aria-label="Dismiss">×</button>
+    </section>
+  </main>
+  <script>
+    console.error("simulated runtime failure");
+    setTimeout(() => { throw new Error("simulated uncaught exception"); }, 0);
+  </script>
+</body>
+</html>
