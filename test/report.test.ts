@@ -14,6 +14,8 @@ function makeReport(failing = false): GateReport {
   const views: ViewResult[] = Object.values(DEFAULT_VIEWPORTS).flatMap((viewport) =>
     (["light", "dark"] as const).map((theme) => ({
       id: `${viewport.name}-${theme}`,
+      viewId: `${viewport.name}-${theme}`,
+      routeName: "root",
       viewport,
       theme,
       screenshotPath: "",
@@ -35,7 +37,7 @@ function makeReport(failing = false): GateReport {
     byRule: {},
   };
   if (failing) {
-    const samples: Array<[number, Omit<Finding, "theme" | "viewport" | "viewId">]> = [
+    const samples: Array<[number, Omit<Finding, "theme" | "viewport" | "viewId" | "findingId" | "routeName">]> = [
       [0, { rule: "broken-image", severity: "warn", selector: "img.logo", message: "Image failed to load" }],
       [1, { rule: "dark-mode-leak", severity: "error", selector: "#search", message: "Light input in dark mode", metrics: { elementBgHex: "#ffffff" }, hint: "Use the dark surface token." }],
       [1, { rule: "contrast-wcag", severity: "error", selector: ".muted", message: "Text contrast is too low", metrics: { ratio: 2.1, requiredRatio: 4.5, fgHex: "#666666", bgHex: "#101010" }, snippet: "<span>Text</span>", hint: "Use a lighter foreground." }],
@@ -45,7 +47,10 @@ function makeReport(failing = false): GateReport {
     ];
     for (const [index, sample] of samples) {
       const view = views[index];
-      view.findings.push({ ...sample, theme: view.theme, viewport: view.viewport.name, viewId: view.id });
+      view.findings.push({
+        ...sample, theme: view.theme, viewport: view.viewport.name, viewId: view.id, routeName: view.routeName,
+        findingId: `${sample.rule}:root:${view.id}:01234567`,
+      });
       summary.byRule[sample.rule] = (summary.byRule[sample.rule] ?? 0) + 1;
       if (sample.severity === "error") {
         view.errorCount++;
@@ -60,12 +65,13 @@ function makeReport(failing = false): GateReport {
   return {
     schemaVersion: 1,
     tool: "ui-gate",
-    version: "0.1.0",
+    version: "0.2.0",
     targetUrl: "http://localhost:3000",
     timestamp: "2026-01-01T10:00:00.000Z",
     totalDurationMs: 850,
     summary,
     views,
+    suppressedFindings: [],
   };
 }
 
@@ -138,12 +144,21 @@ test("HTML shows the offline viewer, four captures and a passing verdict", () =>
 });
 
 test("HTML shows errors, warnings, selectors, measurements and swatches for a failure", () => {
-  const html = formatHtmlReport(makeReport(true));
+  const report = makeReport(true);
+  report.views[1].captureBounds = { x: 0, y: 200, width: 1000, height: 500 };
+  report.views[1].findings[0].box = { x: 50, y: 250, width: 100, height: 100 };
+  report.views[1].findings[1].box = { x: 50, y: 750, width: 100, height: 100 };
+  const html = formatHtmlReport(report);
   assert.match(html, /class="pill fail">FAIL/);
   assert.match(html, /Rules Triggered<\/dt><dd>6/);
   assert.equal(html.match(/data-severity="error"/g)?.length, 4);
   assert.equal(html.match(/data-severity="warn"/g)?.length, 2);
   assert.match(html, /<code class="selector">\.muted<\/code>/);
+  assert.match(html, /<details class="finding"/);
+  assert.match(html, /contrast-wcag:root:desktop-dark:01234567/);
+  assert.match(html, /<dt>Contrast ratio<\/dt><dd><code>2\.10:1<\/code>/);
+  assert.match(html, /data-show-capture="1" data-box="5\.000,10\.000,10\.000,20\.000">Show screenshot/);
+  assert.match(html, /data-show-capture="1" data-outside-capture="true">Show screenshot/);
   assert.match(html, /<dt>overflowPx<\/dt><dd><code>24<\/code>/);
   assert.match(html, /<strong>Fix<\/strong> Use a lighter foreground\./);
   for (const color of ["#666666", "#101010", "#ffffff"]) {
@@ -179,7 +194,7 @@ test("HTML escapes report text and attributes and excludes absolute screenshot U
   assert.ok(html.includes(`<code>${escapedScript}</code>`));
   assert.ok(html.includes(`<time>${escapedAttribute}</time>`));
   assert.ok(html.includes(`<code class="selector">${escapedScript}</code>`));
-  assert.ok(html.includes(`<p>${escapedAttribute}</p>`));
+  assert.ok(html.includes(`<span class="finding-message">${escapedAttribute}</span>`));
   assert.ok(html.includes(`<pre><code>${escapedScript}${escapedAttribute}</code></pre>`));
   assert.ok(html.includes(`<strong>Fix</strong> ${escapedAttribute}`));
   assert.ok(html.includes(`<dt>${escapedAttribute}</dt><dd><code>${escapedScript}</code>`));
@@ -189,6 +204,21 @@ test("HTML escapes report text and attributes and excludes absolute screenshot U
   assert.ok(!html.includes(script) && !html.includes(attribute));
   assert.equal(html.match(/<script>/g)?.length, 1);
   assert.equal(html.match(/<img /g)?.length, 1);
+});
+
+test("HTML and Markdown show suppressed IDs and escaped policy reasons", () => {
+  const report = makeReport();
+  report.suppressedFindings.push({
+    findingId: "dark-mode-leak:menu-open:desktop-dark:12345678",
+    routeName: "Menu <Open>", viewId: "menu-open--desktop-dark", viewport: "desktop", theme: "dark",
+    severity: "error", rule: "dark-mode-leak", selector: "#account-menu", message: "Light surface on a dark page.",
+    reason: "Vendor fix <pending> & tracked.",
+  });
+  const html = formatHtmlReport(report);
+  assert.match(html, /<details class="suppressed"><summary>Suppressed by policy \(1\)/);
+  assert.match(html, /Menu &lt;Open&gt;/);
+  assert.match(html, /Vendor fix &lt;pending&gt; &amp; tracked\./);
+  assert.match(formatMarkdownReport(report), /## Suppressed by policy[\s\S]*12345678[\s\S]*Vendor fix &lt;pending&gt; &amp; tracked\./);
 });
 
 test("HTML embeds a readable PNG and falls back to relative paths for missing files", () => {

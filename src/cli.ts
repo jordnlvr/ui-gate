@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { runGate, startStaticServer, VERSION } from "./browser.js";
 import { formatMarkdownReport } from "./report-md.js";
@@ -7,9 +8,11 @@ import type { ThemeMode, ViewportName } from "./types.js";
 
 const help = `Usage: ui-gate <url> [options]
        ui-gate --serve <dir> [options]
+       ui-gate --config <path> [options]
 
 Options:
   --serve <dir>         Serve a local directory on loopback
+  --config <path>       JSON routes, state steps, and finding policy
   --out <dir>           Output directory (default: ./ui-gate-out)
   --themes <list>       light,dark
   --viewports <list>    desktop,mobile
@@ -46,6 +49,7 @@ async function main(): Promise<number> {
     allowPositionals: true,
     options: {
       serve: { type: "string" },
+      config: { type: "string" },
       out: { type: "string", default: "./ui-gate-out" },
       themes: { type: "string", default: "light,dark" },
       viewports: { type: "string", default: "desktop,mobile" },
@@ -70,8 +74,9 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  if (positionals.length !== (values.serve === undefined ? 1 : 0) || values.serve === "") {
-    throw new Error("Provide either an HTTP(S) URL or --serve <dir>. See --help.");
+  if (positionals.length > 1 || (values.serve !== undefined && (positionals.length || !values.serve)) ||
+      (positionals.length === 0 && values.serve === undefined && values.config === undefined)) {
+    throw new Error("Provide an HTTP(S) URL, --serve <dir>, or --config <path> with route URLs. See --help.");
   }
   const themes = choices<ThemeMode>(values.themes, ["light", "dark"], "themes");
   const names = choices<ViewportName>(values.viewports, ["desktop", "mobile"], "viewports");
@@ -83,10 +88,21 @@ async function main(): Promise<number> {
     throw new Error("--dark-attr must be an attribute name.");
   }
 
+  let config;
+  if (values.config !== undefined) {
+    const json = await readFile(values.config, "utf8");
+    try {
+      config = JSON.parse(json);
+    } catch (error) {
+      throw new Error(`Invalid JSON config in ${values.config}.`, { cause: error });
+    }
+  }
+
   const server = values.serve === undefined ? undefined : await startStaticServer(values.serve);
   try {
     const report = await runGate({
       url: server?.url ?? positionals[0],
+      config,
       outDir: values.out,
       themes,
       viewports: names.map((name) => DEFAULT_VIEWPORTS[name]),

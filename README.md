@@ -59,11 +59,12 @@ npx ui-gate --serve ./dist --out ./ui-gate-report
 npx ui-gate --serve ./dist --fail-on-warn --json
 ```
 
-Exit codes: `0` pass, `1` audit failed, `2` bad arguments or unreachable target.
+The CLI exits `0` on a pass, `1` when findings fail the gate, and `2` when it can't run the audit.
 
 #### Flags
 
 - `--serve <dir>` — serve a static folder on `127.0.0.1` for the audit
+- `--config <path>` — audit named routes and states from a JSON file
 - `--out <dir>` — output directory for `report.md`, `report.json`, `report.html`, and PNGs (default `./ui-gate-out`)
 - `--themes light,dark` / `--viewports desktop,mobile` — subset the 4-view matrix
 - `--dark-class <name>` / `--dark-attr <name>` — root class/attribute hooks (defaults `dark` and `data-theme`)
@@ -71,6 +72,72 @@ Exit codes: `0` pass, `1` audit failed, `2` bad arguments or unreachable target.
 - `--min-tap-px <n>` — mobile tap-target warning threshold (default `40`)
 - `--full-page` — capture full scrollable height instead of viewport fold
 - `--fail-on-warn` / `--json` — strict CI mode or machine-readable stdout
+
+#### Catch the bug after the click
+
+The page can be spotless until somebody opens the menu. Put the closed and open states in `ui-gate.json` and let the gate grab both.
+
+```json
+{
+  "routes": [
+    { "name": "account", "path": "/account/" },
+    {
+      "name": "menu-open",
+      "path": "/account/",
+      "steps": [
+        { "action": "click", "selector": "#account-menu-button" },
+        { "action": "waitFor", "selector": "#account-menu", "timeoutMs": 1500 }
+      ]
+    }
+  ]
+}
+```
+
+```sh
+npx ui-gate http://localhost:3000 --config ui-gate.json
+npx ui-gate --serve ./dist --config ui-gate.json
+```
+
+Each route starts fresh in each view. Relative paths resolve against the base URL. Omit `path` to reuse the base page. Use absolute HTTP(S) `url` entries to run with `--config` alone. Route names form the filename prefix, as in `menu-open--desktop-dark.png`, and must produce distinct IDs.
+
+Steps run in order with Playwright locators. Use `click`, `focus`, and `waitFor` (wait until visible). Each step defaults to five seconds or the navigation timeout if it is shorter. Set `timeoutMs` from 1 to 30,000 to override it. If a step can't complete in any selected view, the invocation exits `2` and names the view and step.
+
+#### Make an exception you can find later
+
+Stuck with a vendor menu you can't patch today? Add a `policy` block next to `routes`.
+
+```json
+{
+  "policy": {
+    "failOnWarn": true,
+    "ignore": [
+      {
+        "rule": "dark-mode-leak",
+        "route": "menu-open",
+        "view": "desktop-dark",
+        "selector": "#account-menu",
+        "reason": "Vendor theme patch is pending. Desktop waiver approved for this menu."
+      }
+    ]
+  }
+}
+```
+
+Every exception needs a reason and either an `id` or both `route` and `view`. All fields you give must match exactly. For one finding, copy its `findingId` into `id`. Use `root` as the route for a single-page run. Here, `mobile-dark` still fails. The reports keep suppressed findings and their reasons and list exceptions that matched nothing. The CLI flag `--fail-on-warn` can also enable strict mode.
+
+#### Run it on GitHub Actions
+
+After checkout and your site's build, add this step to the same job.
+
+```yaml
+- uses: jordnlvr/ui-gate@v0.2.0
+  with:
+    serve-dir: ./dist
+    config: ui-gate.json
+    fail-on-warn: "true"
+```
+
+Use `url` for a running site. Leave out `config` for a single-page audit. The action sets up Node 22 by default, writes a short job summary, and exposes `exit-code` and `artifact-name` for later steps. Set `upload-artifact: "false"` to upload only when active errors or warnings are reported. The default `"true"` uploads every completed report with its HTML, Markdown, JSON, and screenshots.
 
 #### Programmatic API
 

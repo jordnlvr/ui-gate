@@ -40,7 +40,7 @@ function formatMetrics(metrics: NonNullable<Finding["metrics"]>): string {
 }
 
 export function formatMarkdownReport(report: GateReport): string {
-  const { summary, views } = report;
+  const { summary, views, suppressedFindings = [], unmatchedIgnores = [] } = report;
   const findings = views.flatMap((view) => view.findings);
   const warningsFail = views.filter((view) => view.errorCount === 0).length > summary.viewsPassed;
   const lines = [
@@ -70,8 +70,26 @@ export function formatMarkdownReport(report: GateReport): string {
       const metrics = finding.metrics ? formatMetrics(finding.metrics) : "";
       const snippet = finding.snippet && !finding.selector ? code(finding.snippet) : "";
       lines.push(`- [${prose(finding.rule)}] (${prose(finding.viewId)})${selector} — ${prose(finding.message)}`);
-      const details = [metrics, snippet, finding.hint && `Fix: ${prose(finding.hint)}`].filter(Boolean);
+      const details = [finding.findingId && code(finding.findingId), metrics, snippet,
+        finding.hint && `Fix: ${prose(finding.hint)}`].filter(Boolean);
       if (details.length > 0) lines.push(`  · ${details.join(" · ")}`);
+    }
+  }
+
+  if (suppressedFindings.length) {
+    lines.push("", "## Suppressed by policy", "");
+    for (const finding of suppressedFindings) {
+      const selector = finding.selector ? ` ${code(finding.selector)}` : "";
+      lines.push(`- ${code(finding.findingId)} (${prose(finding.routeName)} · ${prose(finding.viewId)})${selector} — ${prose(finding.message)}`);
+      lines.push(`  · Reason: ${prose(finding.reason)}`);
+    }
+  }
+
+  if (unmatchedIgnores.length) {
+    lines.push("", "## Unmatched policy exceptions", "");
+    for (const { reason, ...scope } of unmatchedIgnores) {
+      const match = Object.entries(scope).map(([field, value]) => code(`${field}=${value}`)).join(" · ");
+      lines.push(`- ${match} — ${prose(reason)}`);
     }
   }
 

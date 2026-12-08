@@ -2,27 +2,97 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'room/**']
   pull_request:
     branches: [main]
 
 jobs:
   verify:
-    name: Build, Typecheck & Playwright Integration
-    runs-on: ubuntu-latest
+    name: Verify (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 22
           cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Install Chromium for Playwright
-        run: npx playwright install chromium --with-deps
+      - name: Prepare the action and report fixture
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ui-gate-fixture"
+          cp test/fixtures/interactive-menu.html "$RUNNER_TEMP/ui-gate-fixture/index.html"
+          cat > "$RUNNER_TEMP/ui-gate-fixture/ui-gate.json" <<'JSON'
+          {
+            "routes": [{"name": "Menu open", "steps": [{"action": "click", "selector": "#menu-trigger"}]}],
+            "policy": {
+              "ignore": [{"route": "Menu open", "view": "desktop-dark", "rule": "dark-mode-leak",
+                          "selector": "#account-menu", "reason": "Exercise the suppressed findings section."}]
+            }
+          }
+          JSON
+      - name: Run the composite action on a leaking menu
+        id: fixture
+        continue-on-error: true
+        uses: ./
+        with:
+          serve-dir: ${{ runner.temp }}/ui-gate-fixture
+          config: ${{ runner.temp }}/ui-gate-fixture/ui-gate.json
+          out-dir: ${{ runner.temp }}/ui-gate-fixture-report
+          upload-artifact: 'false'
+      - name: Check that the action propagated the findings failure
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.fixture.outputs.exit-code }}
+          OUTCOME: ${{ steps.fixture.outcome }}
+          ARTIFACT: ${{ steps.fixture.outputs.artifact-name }}
+        run: test "$EXIT_CODE" = 1 && test "$OUTCOME" = failure && test -n "$ARTIFACT"
       - name: Typecheck
         run: npm run typecheck
       - name: Build
         run: npm run build
       - name: Run full unit + browser integration tests
+        if: runner.os == 'Linux'
         run: npm test
+      - name: Run unit tests
+        if: runner.os == 'Windows'
+        run: npm run test:unit
+      - name: Smoke-test a clean install from npm pack
+        shell: bash
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'cd / && rm -rf "$scratch"' EXIT
+          version="$(node -p 'require("./package.json").version')"
+          npm pack --pack-destination "$scratch"
+          cp test/fixtures/good.html "$scratch/index.html"
+          mkdir "$scratch/broken"
+          cp test/fixtures/broken.html "$scratch/broken/index.html"
+          cd "$scratch"
+          npm install --no-audit --no-fund "./ui-gate-$version.tgz"
+          test "$(./node_modules/.bin/ui-gate --version)" = "$version"
+          ./node_modules/.bin/ui-gate --help
+          status=0
+          ./node_modules/.bin/ui-gate --unknown || status=$?
+          test "$status" -eq 2
+          ./node_modules/.bin/ui-gate --serve . --viewports mobile --themes dark --fail-on-warn --out smoke-report
+          status=0
+          ./node_modules/.bin/ui-gate --serve broken --viewports mobile --themes dark --out broken-report || status=$?
+          test "$status" -eq 1
+      - name: Audit the offline HTML report
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/ui-gate-fixture-report"
+          cp "$report/report.html" "$report/index.html"
+          node dist/cli.js --serve "$report" --fail-on-warn --out "$RUNNER_TEMP/ui-gate-dogfood"
+          cat > "$RUNNER_TEMP/ui-gate-expanded.json" <<'JSON'
+          {"routes": [{"name": "Expanded report", "steps": [
+            {"action": "click", "selector": "#findings-heading + .findings > .finding:first-of-type > summary"},
+            {"action": "click", "selector": ".suppressed:has(.finding) > summary"},
+            {"action": "click", "selector": ".suppressed .finding:first-of-type > summary"}
+          ]}]}
+          JSON
+          node dist/cli.js --serve "$report" --config "$RUNNER_TEMP/ui-gate-expanded.json" --fail-on-warn --out "$RUNNER_TEMP/ui-gate-expanded"
