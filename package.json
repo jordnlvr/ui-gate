@@ -11,7 +11,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/jordnlvr/ui-gate.git"
+    "url": "git+https://github.com/jordnlvr/ui-gate.git"
   },
   "keywords": [
     "playwright",
@@ -25,7 +25,7 @@
     "developer-tools"
   ],
   "bin": {
-    "ui-gate": "./dist/cli.js"
+    "ui-gate": "dist/cli.js"
   },
   "exports": {
     ".": {
