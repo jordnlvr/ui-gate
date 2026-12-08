@@ -4,16 +4,18 @@
 [![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933.svg)](https://nodejs.org/)
 
-AI coding agents can ship white inputs in dark mode, unreadable text, and layouts that scroll sideways on phones when they only check one browser view. Run `npx ui-gate http://localhost:3000` to audit desktop and mobile in light and dark mode. Each finding identifies the affected view and includes a fix hint when available.
+AI coding agents can ship white inputs in dark mode, unreadable text, and layouts that scroll sideways on phones when they only check one browser view. Run `npx ui-gate@0.1.0 http://localhost:3000` to audit desktop and mobile in light and dark mode. Each finding identifies the affected view and includes a fix hint when available.
 
-![ui-gate interactive HTML report](./assets/report-dark.png)
+![ui-gate interactive HTML report](https://raw.githubusercontent.com/jordnlvr/ui-gate/v0.1.0/assets/report-dark.png)
+
+This README documents version 0.1.0. Run `npx ui-gate` for the current release.
 
 ## Quickstart
 
 Requires Node.js 22+. Uses Playwright Chromium when installed, or automatically falls back to system Chrome or Edge locally.
 
 ```sh
-npx ui-gate http://localhost:3000
+npx ui-gate@0.1.0 http://localhost:3000
 ```
 
 To install Playwright's bundled Chromium explicitly (recommended in Linux CI):
@@ -25,7 +27,7 @@ npx playwright install chromium
 To audit a static build, let ui-gate start a temporary server.
 
 ```sh
-npx ui-gate --serve ./dist
+npx ui-gate@0.1.0 --serve ./dist
 ```
 
 ### CI
@@ -36,7 +38,7 @@ Install Chromium and its Linux dependencies, then run the gate against your buil
 npm ci
 npm run build
 npx playwright install chromium --with-deps
-npx ui-gate --serve ./dist --out ./ui-gate-report --fail-on-warn
+npx ui-gate@0.1.0 --serve ./dist --out ./ui-gate-report --fail-on-warn
 ```
 
 Exit codes are `0` for PASS, `1` for FAIL, and `2` for a usage or target error.

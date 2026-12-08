@@ -1,7 +1,7 @@
 {
   "name": "ui-gate",
   "version": "0.1.0",
-  "description": "Zero-config visual & dark-mode QA gate CLI for AI coding agents — audits Desktop + Mobile across Light & Dark themes for dark-mode leaks, WCAG contrast, overflow, tap targets, and runtime errors.",
+  "description": "Zero-config visual and dark-mode QA gate CLI for AI coding agents. Audits desktop and mobile across light and dark themes for dark-mode leaks, WCAG contrast, overflow, tap targets, and runtime errors.",
   "type": "module",
   "license": "MIT",
   "author": "Kelly Seale <kelly@kellyseale.com>",
@@ -11,7 +11,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/jordnlvr/ui-gate.git"
+    "url": "git+https://github.com/jordnlvr/ui-gate.git"
   },
   "keywords": [
     "playwright",
@@ -25,7 +25,7 @@
     "developer-tools"
   ],
   "bin": {
-    "ui-gate": "./dist/cli.js"
+    "ui-gate": "dist/cli.js"
   },
   "exports": {
     ".": {
@@ -35,10 +35,12 @@
   },
   "files": [
     "dist",
-    "skills",
     "LICENSE",
     "README.md"
   ],
+  "ossRelease": {
+    "smokeArgs": ["--help"]
+  },
   "engines": {
     "node": ">=22.0.0"
   },
