@@ -1,15 +1,19 @@
 import { errors, chromium } from "playwright";
 import type { Page } from "playwright";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { stat, readFile, realpath, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { auditPage, capFindings, safeResourceUrl } from "./audit.js";
+import { auditPage, safeResourceUrl } from "./audit.js";
+import { routeSlug, validateConfig } from "./config.js";
 import { formatHtmlReport } from "./report-html.js";
 import { formatMarkdownReport } from "./report-md.js";
 import { DEFAULT_VIEWPORTS } from "./types.js";
-import type { CheckRuleId, Finding, GateOptions, GateReport, ViewResult } from "./types.js";
+import type {
+  CheckRuleId, Finding, GateConfig, GateOptions, GateReport, RouteStep, SuppressedFinding, ViewResult,
+} from "./types.js";
 
 export const VERSION: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
@@ -144,58 +148,133 @@ async function launchBrowser() {
   }
 }
 
-export async function runGate(partialOptions: Partial<GateOptions> & { url: string }): Promise<GateReport> {
-  let target: URL;
+function httpUrl(value: string): URL {
+  let url: URL;
   try {
-    target = new URL(partialOptions.url);
+    url = new URL(value);
   } catch {
     throw new Error("Provide a valid HTTP or HTTPS URL.");
   }
-  if (target.protocol !== "http:" && target.protocol !== "https:") {
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new Error("Only HTTP and HTTPS URLs are supported.");
   }
+  return url;
+}
+
+function resolveRoutes(config: GateConfig | undefined, base: URL | undefined) {
+  if (!config?.routes) {
+    if (!base) throw new Error("Provide an HTTP(S) URL, --serve <dir>, or config routes with URLs.");
+    return [{ name: "root", prefix: "", target: base, steps: [] }];
+  }
+  return config.routes.map(({ name, path, url, steps = [] }) => {
+    let target = url === undefined ? base : httpUrl(url);
+    if (!target) throw new Error(`Route "${name}" needs a base URL, --serve <dir>, or its own url.`);
+    if (path !== undefined) {
+      const resolved = new URL(path, target);
+      if (resolved.origin !== target.origin || /^(?:[a-z][a-z\d+.-]*:|[\\/]{2})/i.test(path.trim())) {
+        throw new Error(`Route "${name}" path must be relative to the base URL. Use url for an absolute URL.`);
+      }
+      target = resolved;
+    }
+    return { name, prefix: `${routeSlug(name)}--`, target, steps };
+  });
+}
+
+async function applySteps(page: Page, steps: RouteStep[], viewId: string, defaultTimeout: number) {
+  for (const [index, { action, selector, timeoutMs }] of steps.entries()) {
+    try {
+      const locator = page.locator(selector);
+      const timeout = timeoutMs ?? Math.min(defaultTimeout, 5000);
+      if (action === "waitFor") await locator.waitFor({ state: "visible", timeout });
+      else if (action === "click") await locator.click({ timeout });
+      else await locator.focus({ timeout });
+    } catch (error) {
+      const reason = error instanceof Error ? eventMessage(error.message.split("\n")[0]) : "Interaction failed";
+      throw new Error(`${viewId} step ${index + 1} (${action} ${selector}) failed. ${reason}`, { cause: error });
+    }
+  }
+}
+
+export async function runGate(partialOptions: Partial<GateOptions>): Promise<GateReport> {
+  const { config, url } = partialOptions;
+  if (config !== undefined) validateConfig(config);
+  const base = url === undefined ? undefined : httpUrl(url);
+  const routes = resolveRoutes(config, base);
+  const target = base ?? routes[0].target;
 
   const options: GateOptions = {
+    url: target.href,
     outDir: "./ui-gate-out",
     themes: ["light", "dark"],
     viewports: [DEFAULT_VIEWPORTS.desktop, DEFAULT_VIEWPORTS.mobile],
     timeoutMs: 15000,
     waitMs: 250,
-    failOnWarn: false,
     darkClass: "dark",
     darkAttr: "data-theme",
     minTapTargetPx: 40,
     maxFindingsPerRule: 15,
     fullPage: false,
     ...partialOptions,
+    failOnWarn: !!(partialOptions.failOnWarn || config?.policy?.failOnWarn),
   };
   mkdirSync(options.outDir, { recursive: true });
 
   const began = Date.now();
   const views: ViewResult[] = [];
+  const suppressedFindings: SuppressedFinding[] = [];
+  const ignores = config?.policy?.ignore ?? [];
+  const unmatched = new Set(ignores);
+  const matrix = options.viewports.flatMap((viewport) => options.themes.map((theme) => ({ viewport, theme })));
+  const deviceScaleFactor = 2;
   const browser = await launchBrowser();
   try {
-    for (const viewport of options.viewports) {
-      for (const theme of options.themes) {
+    for (const { name: routeName, prefix, target: endpoint, steps } of routes) {
+      for (const { viewport, theme } of matrix) {
         const viewBegan = Date.now();
-        const id = `${viewport.name}-${theme}`;
+        const matrixId = `${viewport.name}-${theme}`;
+        const id = prefix + matrixId;
         const context = await browser.newContext({
           viewport: { width: viewport.width, height: viewport.height },
           hasTouch: viewport.hasTouch,
           colorScheme: theme,
-          deviceScaleFactor: 2,
+          deviceScaleFactor,
         });
         try {
           const page = await context.newPage();
           page.setDefaultTimeout(options.timeoutMs);
-          const view = { viewId: id, viewport: viewport.name, theme };
-          const events: Finding[] = [];
-          const eventCounts = new Map<CheckRuleId, number>();
+          const view = { viewId: id, routeName, viewport: viewport.name, theme };
+          const active: Finding[] = [];
+          const suppressed: SuppressedFinding[] = [];
+          const counts = new Map<CheckRuleId, number>();
+          const collect = (candidate: Omit<Finding, keyof typeof view | "findingId">) => {
+            const { rule, selector, message } = candidate;
+            const count = counts.get(rule) ?? 0;
+            if (count >= options.maxFindingsPerRule && !ignores.length) return;
+            // Loopback static servers get a new port on every run.
+            const identityMessage = message.replaceAll(endpoint.origin + "/", "/");
+            const hash = createHash("sha256").update(JSON.stringify([selector ?? "", identityMessage]))
+              .digest("hex").slice(0, 8);
+            const findingId = `${rule}:${prefix.slice(0, -2) || "root"}:${matrixId}:${hash}`;
+            const finding = { ...view, ...candidate, findingId };
+            const exception = ignores.find((ignore) =>
+              (ignore.id === undefined || ignore.id === findingId) &&
+              (ignore.rule === undefined || ignore.rule === rule) &&
+              (ignore.route === undefined || ignore.route === routeName) &&
+              (ignore.view === undefined || ignore.view === id || ignore.view === matrixId) &&
+              (ignore.selector === undefined || ignore.selector === selector),
+            );
+            if (exception) {
+              unmatched.delete(exception);
+              suppressed.push({ ...finding, reason: exception.reason });
+              return;
+            }
+            if (count < options.maxFindingsPerRule) {
+              counts.set(rule, count + 1);
+              active.push(finding);
+            }
+          };
           const record = (rule: CheckRuleId, message: string, metrics?: Finding["metrics"]) => {
-            const count = (eventCounts.get(rule) ?? 0) + 1;
-            if (count > options.maxFindingsPerRule) return;
-            eventCounts.set(rule, count);
-            events.push({ ...view, rule, severity: "error", message: eventMessage(message), metrics });
+            collect({ rule, severity: "error", message: eventMessage(message), metrics });
           };
           page.on("console", (msg) => {
             if (msg.type() === "error") record("console-error", msg.text());
@@ -214,24 +293,39 @@ export async function runGate(partialOptions: Partial<GateOptions> & { url: stri
           });
 
           try {
-            await navigate(page, target.href, options.timeoutMs);
+            await navigate(page, endpoint.href, options.timeoutMs);
           } catch (error) {
             const reason = error instanceof Error ? eventMessage(error.message.split("\n")[0]) : "Navigation failed";
-            throw new Error(`Could not load ${safeResourceUrl(target.href)}. ${reason}`, { cause: error });
+            throw new Error(`Could not load ${safeResourceUrl(endpoint.href)}. ${reason}`, { cause: error });
           }
           await page.evaluate(({ theme, darkClass, darkAttr }) => {
             if (darkClass) document.documentElement.classList.toggle(darkClass, theme === "dark");
             if (darkAttr) document.documentElement.setAttribute(darkAttr, theme);
           }, { theme, darkClass: options.darkClass, darkAttr: options.darkAttr });
           if (options.waitMs > 0) await new Promise((done) => setTimeout(done, options.waitMs));
+          if (steps.length) {
+            await applySteps(page, steps, id, options.timeoutMs);
+            if (options.waitMs > 0) await new Promise((done) => setTimeout(done, options.waitMs));
+          }
 
           const screenshotRelPath = `${id}.png`;
-          await page.screenshot({ path: join(options.outDir, screenshotRelPath), fullPage: options.fullPage });
-          const audit = await auditPage(page, view, options, viewport.hasTouch);
-          const findings = capFindings([...events, ...audit.findings], options.maxFindingsPerRule);
+          const origin = options.fullPage ? { x: 0, y: 0 } :
+            await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+          const screenshot = await page.screenshot({
+            path: join(options.outDir, screenshotRelPath), fullPage: options.fullPage,
+          });
+          const captureBounds = {
+            ...origin, width: screenshot.readUInt32BE(16) / deviceScaleFactor,
+            height: screenshot.readUInt32BE(20) / deviceScaleFactor,
+          };
+          const audit = await auditPage(page, theme, options, viewport.hasTouch);
+          audit.findings.forEach(collect);
+          const findings = [...active];
+          for (const finding of suppressed) suppressedFindings.push(finding);
           const errorCount = findings.filter(({ severity }) => severity === "error").length;
           views.push({
-            id, viewport, theme, screenshotPath: screenshotRelPath, screenshotRelPath,
+            id, viewId: id, routeName, viewport, theme, screenshotPath: screenshotRelPath, screenshotRelPath,
+            captureBounds,
             pageBackgroundHex: audit.pageBackgroundHex,
             pageLuminance: audit.pageLuminance,
             durationMs: Date.now() - viewBegan,
@@ -268,6 +362,8 @@ export async function runGate(partialOptions: Partial<GateOptions> & { url: stri
       viewsChecked: views.length, viewsPassed, errorCount, warnCount, byRule,
     },
     views,
+    suppressedFindings,
+    ...(unmatched.size ? { unmatchedIgnores: [...unmatched] } : {}),
   };
   // Give the HTML formatter absolute paths for embedding. Report paths stay portable.
   const htmlReport = {

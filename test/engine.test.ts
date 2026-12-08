@@ -8,6 +8,7 @@ import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { contrastRatio, DEFAULT_VIEWPORTS, runGate, startStaticServer } from "../dist/index.js";
+import type { GateConfig, GateReport } from "../src/types.js";
 
 const fixtures = fileURLToPath(new URL("./fixtures/", import.meta.url));
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
@@ -130,9 +131,11 @@ test("warns for a 32px mobile target, ignores an inline prose link, and honors f
   const server = await startStaticServer(dir);
   try {
     const options = { url: server.url, themes: ["light"] as const, viewports: [DEFAULT_VIEWPORTS.mobile], waitMs: 0 };
-    for (const failOnWarn of [false, true]) {
-      const report = await runGate({ ...options, themes: [...options.themes], failOnWarn, outDir: join(dir, "out") });
-      assert.equal(report.summary.status, failOnWarn ? "FAIL" : "PASS");
+    const cases = [{}, { failOnWarn: true }, { config: { policy: { failOnWarn: true } } }];
+    for (const [index, policy] of cases.entries()) {
+      const report = await runGate({ ...options, themes: [...options.themes], ...policy,
+        outDir: join(dir, "out") });
+      assert.equal(report.summary.status, index === 0 ? "PASS" : "FAIL");
       assert.equal(report.summary.errorCount, 0);
       assert.equal(report.summary.warnCount, 1);
       const [finding] = report.views[0].findings;
@@ -145,6 +148,107 @@ test("warns for a 32px mobile target, ignores an inline prose link, and honors f
   }
 });
 
+test("click opens a white popover and a scoped exception leaves mobile dark failing", async (t) => {
+  const dir = await tempDir(t);
+  const configPath = join(dir, "ui-gate.json");
+  const outDir = join(dir, "report");
+  const config: GateConfig = {
+    routes: [
+      { name: "Menu closed", path: "interactive-menu.html" },
+      {
+        name: "Menu open", path: "interactive-menu.html",
+        steps: [
+          { action: "click", selector: "#menu-trigger" },
+          { action: "focus", selector: "#menu-item" },
+          { action: "waitFor", selector: "#menu-item:focus", timeoutMs: 1000 },
+        ],
+      },
+    ],
+  };
+  const invoke = async () => {
+    await writeFile(configPath, JSON.stringify(config));
+    try {
+      await exec(process.execPath, [cli, "--serve", fixtures, "--config", configPath, "--out", outDir,
+        "--themes", "dark", "--wait-ms", "0", "--json"], { timeout: 30000 });
+    } catch (error) {
+      assert.equal(error.code, 1, error.stderr);
+      return JSON.parse(error.stdout) as GateReport;
+    }
+    assert.fail("The open popover should fail at least one dark view.");
+  };
+
+  const baseline = await invoke();
+  const [closedDesktop, closedMobile, openDesktop, openMobile] = baseline.views;
+  assert.deepEqual(baseline.views.map(({ viewId, routeName }) => [viewId, routeName]), [
+    ["menu-closed--desktop-dark", "Menu closed"], ["menu-closed--mobile-dark", "Menu closed"],
+    ["menu-open--desktop-dark", "Menu open"], ["menu-open--mobile-dark", "Menu open"],
+  ]);
+  assert.deepEqual([closedDesktop.errorCount, closedMobile.errorCount, openDesktop.errorCount, openMobile.errorCount],
+    [0, 0, 1, 1]);
+  const [leak] = openDesktop.findings;
+  assert.equal(leak.rule, "dark-mode-leak");
+  assert.equal(leak.selector, "#account-menu");
+  assert.equal(leak.metrics?.elementBgHex, "#ffffff");
+  assert.match(leak.findingId, /^dark-mode-leak:menu-open:desktop-dark:[a-f0-9]{8}$/);
+
+  const reason = "The vendor menu is approved on desktop pending a theme patch.";
+  config.policy = { ignore: [
+    { id: openMobile.findings[0].findingId, view: "desktop-dark", reason: "This conflicting scope must never match." },
+    { rule: "dark-mode-leak", route: "Menu open", view: "desktop-dark", selector: "#account-menu", reason },
+  ] };
+  const scoped = await invoke();
+  assert.deepEqual(scoped.suppressedFindings, [{ ...leak, reason }]);
+  assert.deepEqual(scoped.unmatchedIgnores, [config.policy.ignore![0]]);
+  assert.equal(scoped.views[2].findings.length, 0);
+  assert.deepEqual(scoped.views[3].findings, openMobile.findings);
+  assert.equal(scoped.summary.viewsPassed, 3);
+  assert.equal(scoped.summary.errorCount, 1);
+  assert.deepEqual(scoped.summary.byRule, { "dark-mode-leak": 1 });
+  assert.match(await readFile(join(outDir, "report.html"), "utf8"), /Suppressed by policy \(1\)/);
+  assert.match(await readFile(join(outDir, "report.md"), "utf8"), /## Unmatched policy exceptions/);
+});
+
+test("ignoring a repeated runtime finding by ID leaves room for a different error under the cap", async (t) => {
+  const dir = await tempDir(t);
+  await writeFile(join(dir, "index.html"), `<!doctype html><link rel="icon" href="data:,">
+    <script>
+      console.error("Approved vendor error");
+      console.error("Approved vendor error");
+      console.error("Real blocker");
+    </script><h1>Runtime errors</h1>`);
+  const server = await startStaticServer(dir);
+  t.after(() => server.close());
+  const options = { url: server.url, outDir: join(dir, "out"), themes: ["light" as const],
+    viewports: [DEFAULT_VIEWPORTS.desktop], maxFindingsPerRule: 1, waitMs: 0 };
+  const baseline = await runGate(options);
+  const [approved] = baseline.views[0].findings;
+  assert.equal(approved.message, "Approved vendor error");
+  const reason = "The vendor has an open issue.";
+  const scoped = await runGate({ ...options, config: { policy: { ignore: [{ id: approved.findingId, reason }] } } });
+  assert.equal(scoped.summary.status, "FAIL");
+  assert.deepEqual(scoped.suppressedFindings.map(({ findingId, reason }) => [findingId, reason]),
+    [[approved.findingId, reason], [approved.findingId, reason]]);
+  assert.deepEqual(scoped.views[0].findings.map(({ message }) => message), ["Real blocker"]);
+});
+
+test("an absolute route works without a base and a failed step names its view and exits 2", async (t) => {
+  const dir = await tempDir(t);
+  const configPath = join(dir, "ui-gate.json");
+  const server = await startStaticServer(fixtures);
+  t.after(() => server.close());
+  const url = server.url + "/interactive-menu.html";
+  const config: GateConfig = { routes: [{ name: "Menu", url }] };
+  const invoke = async () => {
+    await writeFile(configPath, JSON.stringify(config));
+    return exec(process.execPath, [cli, "--config", configPath, "--out", join(dir, "out"),
+      "--viewports", "desktop", "--themes", "dark", "--wait-ms", "0", "--json"], { timeout: 30000 });
+  };
+  const { stdout } = await invoke();
+  assert.equal(JSON.parse(stdout).summary.status, "PASS");
+  config.routes![0].steps = [{ action: "waitFor", selector: "#account-menu", timeoutMs: 50 }];
+  await assert.rejects(invoke(), { code: 2, stderr: /menu--desktop-dark step 1 \(waitFor #account-menu\) failed/ });
+});
+
 test("CLI exits 0 for PASS with --serve, 1 for FAIL, and 2 for invalid or unreachable targets", async (t) => {
   const dir = await tempDir(t);
   const site = join(dir, "site");
@@ -153,8 +257,12 @@ test("CLI exits 0 for PASS with --serve, 1 for FAIL, and 2 for invalid or unreac
   const flags = ["--viewports", "mobile", "--themes", "dark", "--wait-ms", "0", "--out", join(dir, "out")];
   const invoke = (...args: string[]) => exec(process.execPath, [cli, ...flags, ...args], { timeout: 30000 });
 
+  const packageVersion = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")).version;
   const passed = await invoke("--serve", site, "--json");
-  assert.equal(JSON.parse(passed.stdout).summary.status, "PASS");
+  const report: GateReport = JSON.parse(passed.stdout);
+  assert.equal(report.summary.status, "PASS");
+  assert.equal(report.version, packageVersion);
+  assert.equal((await invoke("--version")).stdout.trim(), packageVersion);
   const server = await startStaticServer(fixtures);
   try {
     await assert.rejects(invoke(server.url + "/broken.html"), { code: 1, stdout: /FAIL/ });
@@ -163,4 +271,14 @@ test("CLI exits 0 for PASS with --serve, 1 for FAIL, and 2 for invalid or unreac
   }
   await assert.rejects(invoke("file:///example.html"), { code: 2, stderr: /Only HTTP and HTTPS/ });
   await assert.rejects(invoke(server.url, "--timeout-ms", "3000"), { code: 2, stderr: /Could not load/ });
+  await assert.rejects(invoke(), { code: 2, stderr: /Provide an HTTP/ });
+  await assert.rejects(invoke("--serve", join(dir, "missing")), { code: 2, stderr: /ENOENT/ });
+  await assert.rejects(invoke("--unknown"), { code: 2, stderr: /Unknown option/ });
+  const configPath = join(dir, "ui-gate.json");
+  await writeFile(configPath, "{");
+  await assert.rejects(invoke("--serve", site, "--config", configPath), { code: 2, stderr: /Invalid JSON config/ });
+  await writeFile(configPath, JSON.stringify({ policy: { ignore: [{ rule: "dark-mode-leak", reason: " " }] } }));
+  await assert.rejects(invoke("--serve", site, "--config", configPath), { code: 2, stderr: /policy\.ignore\[0\]\.reason/ });
+  await writeFile(configPath, JSON.stringify({ policy: { ignore: [{ view: "desktop-dark", reason: "Too broad." }] } }));
+  await assert.rejects(invoke("--serve", site, "--config", configPath), { code: 2, stderr: /include id or both route and view/ });
 });

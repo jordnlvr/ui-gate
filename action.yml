@@ -1,0 +1,115 @@
+name: ui-gate
+description: Audit desktop and mobile in light and dark mode and upload an offline report.
+
+inputs:
+  url:
+    description: HTTP(S) URL to audit or use as the base for routes.
+    required: false
+  serve-dir:
+    description: Static directory to serve inside the runner.
+    required: false
+  config:
+    description: Path to an optional JSON config file.
+    required: false
+  fail-on-warn:
+    description: Fail when warnings are present.
+    default: "false"
+  out-dir:
+    description: Where to write report files and screenshots.
+    default: "ui-gate-report"
+  upload-artifact:
+    description: Always upload a completed report when true. Upload only when active findings occur when false.
+    default: "true"
+  node-version:
+    description: Node.js version for the audit.
+    default: "22"
+
+outputs:
+  exit-code:
+    description: ui-gate exit code (0 passed, 1 failed, 2 unusable input).
+    value: ${{ steps.gate.outputs.exit-code }}
+  artifact-name:
+    description: Name of the offline report artifact when uploaded.
+    value: ${{ steps.gate.outputs.artifact }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Build ui-gate and install Chromium
+      shell: bash
+      run: |
+        cd "$GITHUB_ACTION_PATH"
+        npm ci
+        npm run build
+        if [[ "$RUNNER_OS" == Linux ]]; then
+          npx playwright install chromium --with-deps
+        else
+          npx playwright install chromium
+        fi
+
+    - name: Run ui-gate
+      id: gate
+      shell: bash
+      env:
+        GATE_URL: ${{ inputs.url }}
+        GATE_SERVE_DIR: ${{ inputs.serve-dir }}
+        GATE_CONFIG: ${{ inputs.config }}
+        GATE_FAIL_ON_WARN: ${{ inputs.fail-on-warn }}
+        GATE_OUT_DIR: ${{ inputs.out-dir }}
+        GATE_UPLOAD_ARTIFACT: ${{ inputs.upload-artifact }}
+      run: |
+        node --input-type=module <<'JS'
+        import { spawnSync } from "node:child_process";
+        import { randomUUID } from "node:crypto";
+        import { appendFileSync, readFileSync, statSync } from "node:fs";
+        import { join, resolve } from "node:path";
+
+        const env = process.env;
+        const out = env.GATE_OUT_DIR;
+        const reportPath = join(out, "report.json");
+        const args = [join(env.GITHUB_ACTION_PATH, "dist", "cli.js"), `--out=${out}`];
+        if (env.GATE_SERVE_DIR) args.push(`--serve=${env.GATE_SERVE_DIR}`);
+        if (env.GATE_CONFIG) args.push(`--config=${env.GATE_CONFIG}`);
+        if (env.GATE_FAIL_ON_WARN.toLowerCase() === "true") args.push("--fail-on-warn");
+        if (env.GATE_URL) args.push("--", env.GATE_URL);
+
+        const started = Date.now();
+        const { status, error } = spawnSync(process.execPath, args, { stdio: "inherit" });
+        const code = status ?? 2;
+        if (error) console.error(error.message);
+        appendFileSync(env.GITHUB_OUTPUT, `exit-code=${code}\n`);
+        process.exitCode = code;
+
+        if (code === 2) {
+          appendFileSync(env.GITHUB_STEP_SUMMARY, "### ui-gate · Unusable input (exit 2)\n\nSee the step log for the error.\n");
+        } else if ((code === 0 || code === 1) && (statSync(reportPath, { throwIfNoEntry: false })?.mtimeMs ?? 0) >= started) {
+          const report = JSON.parse(readFileSync(reportPath, "utf8"));
+          const { summary, suppressedFindings, views } = report;
+          const suppressed = suppressedFindings.length;
+          appendFileSync(env.GITHUB_STEP_SUMMARY, [
+            `### ui-gate · ${summary.status} (exit ${code})`, "",
+            `${summary.viewsPassed}/${summary.viewsChecked} views passed · ${summary.errorCount} errors · ${summary.warnCount} warnings · ${suppressed} suppressed`, "",
+          ].join("\n"));
+
+          if (env.GATE_UPLOAD_ARTIFACT.toLowerCase() === "true" || summary.errorCount + summary.warnCount > 0) {
+            const files = ["report.html", "report.md", "report.json", ...views.map((view) => view.screenshotRelPath)];
+            const paths = files.map((file) => resolve(out, file)).join("\n");
+            const token = randomUUID();
+            appendFileSync(env.GITHUB_OUTPUT, `artifact=ui-gate-report-${token}\npaths<<${token}\n${paths}\n${token}\n`);
+          }
+        } else {
+          appendFileSync(env.GITHUB_STEP_SUMMARY, `### ui-gate · No report (exit ${code})\n\nSee the step log for details.\n`);
+        }
+        JS
+
+    - name: Upload offline report
+      if: ${{ !cancelled() && steps.gate.outputs.artifact != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.gate.outputs.artifact }}
+        path: ${{ steps.gate.outputs.paths }}
+        include-hidden-files: true

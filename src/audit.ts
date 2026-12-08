@@ -1,7 +1,7 @@
 import type { Page } from "playwright";
 import { compositeOver, contrastRatio, parseCssColor, relativeLuminance, rgbToHex } from "./color.js";
 import type { Rgba } from "./color.js";
-import type { CheckRuleId, Finding, GateOptions } from "./types.js";
+import type { Finding, GateOptions } from "./types.js";
 
 export function safeResourceUrl(value: string): string {
   if (!value) return "(no source)";
@@ -16,18 +16,9 @@ export function safeResourceUrl(value: string): string {
   }
 }
 
-export function capFindings(findings: Finding[], limit: number): Finding[] {
-  const count = new Map<CheckRuleId, number>();
-  return findings.filter(({ rule }) => {
-    const next = (count.get(rule) ?? 0) + 1;
-    count.set(rule, next);
-    return next <= limit;
-  });
-}
-
 export async function auditPage(
   page: Page,
-  view: Pick<Finding, "viewId" | "viewport" | "theme">,
+  theme: Finding["theme"],
   options: Pick<GateOptions, "minTapTargetPx">,
   hasTouch: boolean,
 ) {
@@ -162,7 +153,7 @@ export async function auditPage(
     });
 
     return { layers, canvasColor: srgb(canvasColor), root: indices.get(root)!, body: indices.get(document.body) };
-  }, { isDark: view.theme === "dark", hasTouch });
+  }, { isDark: theme === "dark", hasTouch });
 
   const white = { r: 255, g: 255, b: 255, a: 1 };
   const clear = { r: 0, g: 0, b: 0, a: 0 };
@@ -186,14 +177,15 @@ export async function auditPage(
   const pageBackgroundHex = rgbToHex(pageBackground);
   const pageLuminance = relativeLuminance(pageBackground);
 
-  type Details = Omit<Finding, "viewId" | "viewport" | "theme" | "selector" | "box">;
-  const findings: Finding[] = [];
-  const contrast: Finding[] = [];
+  type Candidate = Omit<Finding, "findingId" | "routeName" | "viewId" | "viewport" | "theme">;
+  type Details = Omit<Candidate, "selector" | "box">;
+  const findings: Candidate[] = [];
+  const contrast: Candidate[] = [];
   dom.layers.forEach((layer, index) => {
     if (!("candidate" in layer)) return;
     const { candidate } = layer;
     const { selector, box, brokenSrc, darkSurface, overflow, tap, text } = candidate;
-    const emit = (details: Details, list = findings) => list.push({ ...view, selector, box, ...details });
+    const emit = (details: Details, list = findings) => list.push({ selector, box, ...details });
 
     const background = darkSurface || text ? effectiveColor(index) : clear;
     if (darkSurface && pageLuminance < 0.22) {
