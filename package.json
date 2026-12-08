@@ -1,6 +1,6 @@
 {
   "name": "ui-gate",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Zero-config visual & dark-mode QA gate CLI for AI coding agents — audits Desktop + Mobile across Light & Dark themes for dark-mode leaks, WCAG contrast, overflow, tap targets, and runtime errors.",
   "type": "module",
   "license": "MIT",
