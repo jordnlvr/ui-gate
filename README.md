@@ -130,7 +130,7 @@ Every exception needs a reason and either an `id` or both `route` and `view`. Al
 After checkout and your site's build, add this step to the same job.
 
 ```yaml
-- uses: jordnlvr/ui-gate@v0.2.0
+- uses: jordnlvr/ui-gate@v0.2.1
   with:
     serve-dir: ./dist
     config: ui-gate.json
