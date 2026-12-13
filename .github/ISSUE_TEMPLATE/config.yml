@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: ui-gate usage guide
+    url: https://github.com/jordnlvr/ui-gate#usage
+    about: Find CLI flags, configuration examples, and GitHub Actions setup.
+  - name: Report a security vulnerability privately
+    url: https://github.com/jordnlvr/ui-gate/security/advisories/new
+    about: Submit a confidential report to the maintainers through GitHub.

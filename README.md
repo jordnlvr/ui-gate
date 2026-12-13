@@ -157,4 +157,10 @@ Using it with Claude Code, Codex, Gemini, or Cloudroom? Drop [`skills/ui-gate/SK
 
 ---
 
+### Reporting issues
+
+Use the [issue chooser](https://github.com/jordnlvr/ui-gate/issues/new/choose) to report a bug or request a feature. For security vulnerabilities, see the [security policy](./SECURITY.md).
+
+---
+
 [![CI](https://github.com/jordnlvr/ui-gate/actions/workflows/ci.yml/badge.svg)](https://github.com/jordnlvr/ui-gate/actions/workflows/ci.yml) · MIT License · Node 22+
