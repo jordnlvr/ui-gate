@@ -1,0 +1,49 @@
+name: Bug report
+description: Report unexpected behavior in ui-gate.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Remove secrets, URLs containing credentials, and private customer data or logs before posting.
+        [Report a security vulnerability privately](https://github.com/jordnlvr/ui-gate/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: ui-gate version
+      description: Run `ui-gate --version`, or give the action ref you used.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Include the OS or CI runner image, Node.js version, and how you ran ui-gate (CLI, GitHub Action, or API).
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Share the smallest command and config or HTML sample that reproduces the issue. Use a local example or synthetic data.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: If relevant, include the exit code and the affected view, route, or audit rule.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Redacted output
+      description: Paste only the relevant lines from the terminal or Markdown report. Remove secrets, URLs containing credentials, and private customer data or logs.
+      render: text
+labels: [bug]
